@@ -73,7 +73,7 @@ De pico-firmware ondersteunt drie sensoren. Deze pins horen erbij:
 
 De knop zit tussen GP14 en 3V3(OUT) en gebruikt de interne pull-down. De LDR is een spanningsdeler: 3V3(OUT) naar de LDR, LDR naar GP26, GP26 met 10kΩ naar GND. Gebruik voor de 3.3V-kant 3V3(OUT) op pin 36, niet 3V3_EN op pin 37.
 
-Zie `PICO/README.md` voor de volledige uitleg en de losse voorbeelden.
+Zie [PICO/README.md](https://github.com/five-bit-unit-slop/PICO/blob/main/README.md) voor de volledige uitleg en de losse voorbeelden.
 
 ## deploy_dmz.py
 
