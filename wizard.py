@@ -1,68 +1,68 @@
-# kleine helpers voor de deploy-wizards
+# small helpers for the deploy wizards
 import os
 
-GEEL = "\033[93m"
-BLAUW = "\033[94m"
+YELLOW = "\033[93m"
+BLUE = "\033[94m"
 RESET = "\033[0m"
 
 
-def ansi_aan(): # truecolor/anSI in de windows console
+def ansi_on(): # colors in the windows console
     if os.name == "nt":
         os.system("")
 
 
-def kop(tekst):
+def header(text):
     print()
-    print(BLAUW + "=" * 64 + RESET)
-    print(BLAUW + " " + tekst + RESET)
-    print(BLAUW + "=" * 64 + RESET)
+    print(BLUE + "=" * 64 + RESET)
+    print(BLUE + " " + text + RESET)
+    print(BLUE + "=" * 64 + RESET)
 
 
-def stap(n, totaal, tekst):
+def step(n, total, text):
     print()
-    print(GEEL + "[" + str(n) + "/" + str(totaal) + "] " + tekst + RESET)
+    print(YELLOW + "[" + str(n) + "/" + str(total) + "] " + text + RESET)
 
 
-def vraag(tekst, standaard=None):
-    if standaard is not None:
-        antwoord = input(tekst + " [" + standaard + "]: ").strip()
-        return antwoord or standaard
+def ask(text, default=None):
+    if default is not None:
+        answer = input(text + " [" + default + "]: ").strip()
+        return answer or default
 
-    return input(tekst + ": ").strip()
+    return input(text + ": ").strip()
 
 
-def kies(tekst, opties, standaard=None):
-    print(tekst)
+def choose(text, options, default=None):
+    print(text)
 
-    for nummer, (_, label) in enumerate(opties, 1):
-        print("  " + str(nummer) + ") " + label)
+    for number, (_, label) in enumerate(options, 1):
+        print("  " + str(number) + ") " + label)
 
-    hint = "keuze"
+    hint = "choice"
 
-    if standaard is not None:
-        hint += " [" + str(standaard) + "]"
+    if default is not None:
+        hint += " [" + str(default) + "]"
 
-    keuze = input(hint + ": ").strip()
+    picked = input(hint + ": ").strip()
 
-    if not keuze and standaard is not None:
-        return standaard
+    if not picked and default is not None:
+        return default
 
     try:
-        nummer = int(keuze)
+        number = int(picked)
     except ValueError:
-        nummer = 0
+        number = 0
 
-    if 1 <= nummer <= len(opties):
-        return opties[nummer - 1][0]
+    if 1 <= number <= len(options):
+        return options[number - 1][0]
 
-    print("ongeldige keuze, probeer nog een keer")
-    return kies(tekst, opties, standaard)
+    print("invalid choice, try again")
+    return choose(text, options, default)
 
 
-def ja(tekst, standaard=True):
-    keuze = input(tekst + (" [J/n]: " if standaard else " [j/N]: ")).strip().lower()
+def yes_no(text, default=True):
+    picked = input(text + (" [Y/n]: " if default else " [y/N]: ")).strip().lower()
 
-    if not keuze:
-        return standaard
+    if not picked:
+        return default
 
-    return keuze in ("j", "ja", "y", "yes")
+    return picked in ("y", "yes", "j", "ja")

@@ -1,26 +1,28 @@
-# PICO en DMZ deploy scripts
+# PICO and DMZ deploy scripts
 
-Twee Python-wizards om de pico en de dmz vanaf je pc bij te werken. Ze klonen de GitHub-repo en zetten de bestanden op het apparaat. Geen handwerk met scp of mpremote meer.
+Two Python wizards that update the pico and the dmz from your pc. They clone the GitHub repo and put the files on the device. No more manual scp or mpremote work.
 
-De data blijft via MQTT lopen:
+The data still goes over MQTT:
 
 ```text
-pico -> MQTT -> mosquitto op de dmz -> bridge.py -> worker
+pico -> MQTT -> mosquitto on the dmz -> bridge.py -> worker
 ```
 
-SSH wordt alleen gebruikt door `deploy_dmz.py` om bestanden over te zetten. De pico praat nooit direct met de dmz; die haalt z'n mqtt-login via discovery op het netwerk.
+SSH is only used by `deploy_dmz.py` to copy files. The pico never talks to the dmz directly; it gets its mqtt login via discovery on the network.
 
-## inhoud
+Both wizards print their own ANSI banner. The art is embedded in the Python files, so there are no extra files to keep next to the scripts.
 
-| bestand | wat het doet |
+## contents
+
+| file | what it does |
 |---|---|
-| `deploy_pico.py` | firmware en sensordrivers naar de pico |
-| `deploy_dmz.py` | DMZ-repo naar de pi, venv en bridge herstarten |
-| `wizard.py` | gedeelde prompt-helpers |
-| `requirements.txt` | python-pakketten voor de scripts |
-| `README.md` | dit bestand |
+| `deploy_pico.py` | firmware and sensor drivers to the pico |
+| `deploy_dmz.py` | DMZ repo to the pi, update the venv and restart the bridge |
+| `wizard.py` | shared prompt helpers |
+| `requirements.txt` | python packages for the scripts |
+| `README.md` | this file |
 
-## installatie
+## install
 
 ```bash
 git clone https://github.com/five-bit-unit-slop/deploy_scripts.git
@@ -28,7 +30,7 @@ cd deploy_scripts
 python -m pip install -r requirements.txt
 ```
 
-Je hebt Python 3.9 of nieuwer en Git nodig. Op Linux/macOS gebruik je `python3` als `python` niet bestaat.
+You need Python 3.9 or newer and Git. On Linux/macOS use `python3` when `python` does not exist.
 
 ## deploy_pico.py
 
@@ -39,102 +41,102 @@ python deploy_pico.py COM4 pir,ldr
 python deploy_pico.py --help
 ```
 
-Zonder poort wacht het script tot er een pico op usb verschijnt. Je kunt hem dus eerst starten en dan pas inpluggen.
+Without a port the script waits until a pico shows up on usb. So you can start it first and plug the pico in afterwards.
 
-De wizard vraagt eerst welke sensoren eraan hangen: `knop`, `pir` en/of `ldr`. Leeg antwoorden betekent alles. Met het tweede argument sla je die vraag over, bijvoorbeeld `pir,ldr` of `1,3`. Daarna zie je een samenvatting en kun je nog stoppen voordat de pico aangepakt wordt.
+The wizard first asks which sensors are connected: `button`, `pir` and/or `ldr`. An empty answer means all of them. The second argument skips that question, for example `pir,ldr` or `1,3`. After that you get a summary and can still stop before the pico is touched.
 
-Daarna doet het script dit:
+The script then does this:
 
-1. Zoekt de pico op usb (of gebruikt de poort die je meegaf).
-2. Kloont `https://github.com/five-bit-unit-slop/PICO.git` (`main`) naar een tijdelijke map.
-3. Kopieert `main.py` en alle `drivers/*.py` naar de root van de pico.
-4. Maakt een `config.py` met alleen een lege terugval-server en de gekozen sensoren. De mqtt-login staat er niet meer in: die haalt de pico via discovery bij de dmz. `main.py` importeert alleen de drivers van de gekozen sensoren.
-5. Gooit `wifi.json` en `broker.json` weg, zodat de pico schoon in bluetooth setup mode begint.
-6. Installeert `nus-server` in `/lib` op de pico.
-7. Reset de pico. Hij adverteert daarna als `PICO_setup_ble`.
+1. Finds the pico on usb (or uses the port you gave it).
+2. Clones `https://github.com/five-bit-unit-slop/PICO.git` (`main`) into a temp folder.
+3. Copies `main.py` and every `drivers/*.py` to the root of the pico.
+4. Writes a `config.py` with only an empty fallback server and the chosen sensors. The mqtt login is not in there anymore: the pico gets it via discovery from the dmz. `main.py` imports only the drivers of the chosen sensors.
+5. Removes `wifi.json` and `broker.json`, so the pico starts clean in bluetooth setup mode.
+6. Installs `nus-server` in `/lib` on the pico.
+7. Resets the pico. It advertises as `PICO_setup_ble` after that.
 
-De dmz hoeft dus niet aan te staan of in de buurt te zijn om te flashen. Pas bij de onboarding (en daarna) heeft de pico de dmz nodig.
+The dmz does not have to be on or nearby to flash. The pico only needs the dmz for the onboarding and after that.
 
-Let op: draait de dmz nog op een oude bridge die de login niet meestuurt, dan komt de pico wel op wifi maar niet op mqtt. Deploy dus eerst de nieuwe dmz-code zodra de dmz weer aan is, daarna pas onboarden.
+Note: if the dmz still runs an old bridge that does not send the login, the pico joins wifi but not mqtt. Deploy the new dmz code first once the dmz is back, then do the onboarding.
 
-Daarna doe je de wifi-onboarding via de tkinter app. De pico zoekt de dmz via udp, krijgt daar de broker en de mqtt-login, verbindt en publiceert op `pico/<apparaat>/output`. De bridge op de dmz leest dat en stuurt het naar de worker.
+After that you do the wifi onboarding via the tkinter app. The pico finds the dmz via udp, gets the broker and the mqtt login, connects and publishes on `pico/<device>/output`. The bridge on the dmz reads it and sends it to the worker.
 
-`config.py` wordt alleen tijdelijk gemaakt en niet in de repo gezet. Bestanden die niet van dit project zijn, zoals `max7219.py`, blijven op de pico staan.
+`config.py` is only created for the deploy and is not in the repo. Files that are not from this project, like `max7219.py`, stay on the pico.
 
-## sensoren en pins
+## sensors and pins
 
-De pico-firmware ondersteunt drie sensoren. Deze pins horen erbij:
+The pico firmware supports three sensors. These are the pins:
 
-| sensor | signaalpin | voeding | GND |
+| sensor | signal pin | power | GND |
 |---|---|---|---|
-| knop | GP14 (pin 19) | 3V3(OUT) (pin 36) | n.v.t. |
-| PIR HC-SR501 | OUT naar GP0 (pin 1) | VCC naar VBUS (pin 40, 5V) | GND (pin 3 of 38) |
-| LDR | GP26 / ADC0 (pin 31) | 3V3(OUT) (pin 36) via de LDR | GND (pin 38) via 10kΩ |
+| button | GP14 (pin 19) | 3V3(OUT) (pin 36) | n/a |
+| PIR HC-SR501 | OUT to GP0 (pin 1) | VCC to VBUS (pin 40, 5V) | GND (pin 3 or 38) |
+| LDR | GP26 / ADC0 (pin 31) | 3V3(OUT) (pin 36) via the LDR | GND (pin 38) via 10kΩ |
 
-De knop zit tussen GP14 en 3V3(OUT) en gebruikt de interne pull-down. De LDR is een spanningsdeler: 3V3(OUT) naar de LDR, LDR naar GP26, GP26 met 10kΩ naar GND. Gebruik voor de 3.3V-kant 3V3(OUT) op pin 36, niet 3V3_EN op pin 37.
+The button sits between GP14 and 3V3(OUT) and uses the internal pull-down. The LDR is a voltage divider: 3V3(OUT) to the LDR, LDR to GP26, GP26 with 10kΩ to GND. Use 3V3(OUT) on pin 36 for the 3.3V side, not 3V3_EN on pin 37.
 
-Zie [PICO/README.md](https://github.com/five-bit-unit-slop/PICO/blob/main/README.md) voor de volledige uitleg en de losse voorbeelden.
+See [PICO/README.md](https://github.com/five-bit-unit-slop/PICO/blob/main/README.md) for the full explanation and the loose examples.
 
 ## deploy_dmz.py
 
 ```bash
-python deploy_dmz.py                        # wizard vraagt soft of hard
-python deploy_dmz.py hard                   # alles wissen en schoon opnieuw
+python deploy_dmz.py                        # wizard asks soft or hard
+python deploy_dmz.py hard                   # wipe everything and start clean
 python deploy_dmz.py soft espress0@dmz.local
 python deploy_dmz.py hard espress0@dmz.local
 python deploy_dmz.py --help
 ```
 
-Zonder argumenten vraagt de wizard eerst om de modus, daarna om de ssh username, het wachtwoord en het adres. Geef je de modus al mee, dan slaat hij die vraag over. Geef je ook een target mee, dan slaat hij de username- en adresvraag over en vraagt hij alleen nog het wachtwoord. Bij `hard` komt er eerst een bevestiging, want dan gaat alles weg.
+Without arguments the wizard first asks for the mode, then for the ssh username, the password and the address. If you pass the mode it skips that question. If you also pass a target it skips the username and address questions and only asks for the password. With `hard` you get a confirmation first, because everything is removed.
 
-De ssh-verbinding gaat via `paramiko`, omdat de standaard `ssh` op Windows geen wachtwoord via de command line kan doen. De bestanden gaan via SFTP naar de dmz.
+The ssh connection uses `paramiko`, because the standard `ssh` on Windows cannot take a password on the command line. The files go to the dmz over SFTP.
 
-Er zijn twee modi:
+There are two modes:
 
-- **soft** (standaard): de code wordt bijgewerkt, `config.json` en `.venv` blijven staan. Bestaat er nog geen venv, dan slaat soft het aanmaken over. Dit is de normale deploy.
-- **hard**: `~/DMZ` gaat helemaal weg, inclusief `config.json` en `.venv`. Daarna zet het script alles schoon opnieuw neer en maakt het een nieuwe venv. De mosquitto-broker en systemd blijven staan.
+- **soft** (default): the code is updated, `config.json` and `.venv` stay. If there is no venv yet, soft skips creating one. This is the normal deploy.
+- **hard**: `~/DMZ` is removed completely, including `config.json` and `.venv`. The script then puts everything back and creates a new venv. The mosquitto broker and systemd are left alone.
 
-Wil je in plaats van een wachtwoord een key gebruiken, zet dan `DMZ_KEY`:
+If you want to use a key instead of a password, set `DMZ_KEY`:
 
 ```powershell
 $env:DMZ_KEY="$HOME\.ssh\id_ed25519_dmz"
 python deploy_dmz.py soft espress0@dmz.local
 ```
 
-Op Linux/macOS gaat dat met `DMZ_KEY=~/.ssh/id_ed25519_dmz python deploy_dmz.py soft espress0@dmz.local`.
+On Linux/macOS that is `DMZ_KEY=~/.ssh/id_ed25519_dmz python deploy_dmz.py soft espress0@dmz.local`.
 
-Beide modi doen dit:
+Both modes do this:
 
-1. Klonen `https://github.com/five-bit-unit-slop/DMZ.git` (`main`).
-2. Controleren of `bridge.py` en `onboarding_server.py` parsen.
-3. Sturen de repo als tar naar `~/DMZ`.
-4. Draaien `pip install -r requirements.txt` in de venv (soft alleen als de venv al bestaat).
-5. Herstarten de bridge via poort `5005`, of via `systemctl --user` / `sudo -n systemctl` als dat niet lukt.
-6. Checken of `mqtt-bridge` actief is.
+1. Clone `https://github.com/five-bit-unit-slop/DMZ.git` (`main`).
+2. Check that `bridge.py` and `onboarding_server.py` parse.
+3. Send the repo as a tar to `~/DMZ`.
+4. Run `pip install -r requirements.txt` in the venv (soft only when the venv already exists).
+5. Restart the bridge via port `5005`, or via `systemctl --user` / `sudo -n systemctl` when that fails.
+6. Check that `mqtt-bridge` is active.
 
-Na een hard reinstall is `config.json` weg. De bridge start dan in wachtstand en de onboarding-server blijft bereikbaar. Rond de onboarding af en zet daarna de mqtt-login opnieuw in `config.json`; die staat nergens anders meer. Zonder die login kan de pico wel discovery doen, maar niet publiceren. Draai daarna nog een keer de soft deploy (of herstart de service) om de nieuwe config te laden.
+After a hard reinstall `config.json` is gone. The bridge then starts in wait mode and the onboarding server stays reachable. Finish the onboarding and put the mqtt login back in `config.json`; it is not stored anywhere else. Without that login the pico can still do discovery, but it cannot publish. Then run the soft deploy again (or restart the service) to load the new config.
 
-## veiligheid
+## safety
 
-- De scripts bewaren geen wachtwoorden. Het ssh-wachtwoord gaat via `getpass` en alleen naar de ssh-verbinding.
-- `DMZ_KEY` is optioneel; zonder die variabele vraagt het script om een wachtwoord.
-- De mqtt-login staat niet in deze repo. De pico haalt hem via udp-discovery bij de dmz. Die discovery stuurt de login als platte tekst over het lan, dus iedereen op dat netwerk kan hem opvragen.
-- De ssh-hostkey wordt de eerste keer automatisch geaccepteerd. Op een netwerk dat je vertrouwt is dat prima, maar het is geen strikte hostkey-check.
+- The scripts do not store passwords. The ssh password goes through `getpass` and only to the ssh connection.
+- `DMZ_KEY` is optional; without that variable the script asks for a password.
+- The mqtt login is not in this repo. The pico gets it via udp discovery from the dmz. That discovery sends the login as plain text over the lan, so anyone on that network can ask for it.
+- The ssh host key is accepted automatically the first time. That is fine on a network you trust, but it is not a strict host key check.
 
-## waarom dit werkt
+## why this works
 
-- `bridge.py` start altijd `onboarding_server.py` mee. Die luistert op tcp/5005 en udp/5005.
-- De tkinter app vindt de dmz via udp en stuurt de nieuwe config via tcp. De dmz houdt zijn eigen mqtt-gegevens.
-- De pico hoeft alleen te weten hoe hij op wifi komt. De broker, de login en de rest gaan via udp discovery + mqtt. Zo kan de pico overal geflasht worden, ook als de dmz er nog niet is.
-- Beide scripts klonen `main`. Wil je een andere branch of fork, pas dan `REPO` of `BRANCH` bovenin het script aan.
+- `bridge.py` always starts `onboarding_server.py`. It listens on tcp/5005 and udp/5005.
+- The tkinter app finds the dmz via udp and sends the new config over tcp. The dmz keeps its own mqtt credentials.
+- The pico only needs to know how to get on wifi. The broker, the login and the rest come via udp discovery and mqtt. That way the pico can be flashed anywhere, even when the dmz is not there yet.
+- Both scripts clone `main`. If you want another branch or fork, change `REPO` or `BRANCH` at the top of the script.
 
-## als het niet werkt
+## troubleshooting
 
-- `mpremote`, `nus-server` of `paramiko` niet gevonden: `python -m pip install -r requirements.txt`
-- COM-poort bezet: sluit Thonny of een andere seriele monitor en probeer opnieuw
-- pico niet gevonden: check `mpremote connect list`, of geef de poort mee als argument
-- pico krijgt geen mqtt-login: staat de dmz aan en zit de pico op dezelfde wifi? check udp/5005 op de dmz
-- dmz niet bereikbaar: check het adres en of je met `ssh <username>@<adres>` op de dmz komt
-- `ssh login mislukt`: check username en wachtwoord (of je `DMZ_KEY`)
-- bridge herstart niet: check `journalctl -u mqtt-bridge -n 20` op de dmz
-- na `hard` geen data: zet de mqtt-login terug in `config.json` en herstart de bridge met een soft deploy
+- `mpremote`, `nus-server` or `paramiko` not found: `python -m pip install -r requirements.txt`
+- COM port busy: close Thonny or another serial monitor and try again
+- pico not found: check `mpremote connect list`, or pass the port as an argument
+- pico gets no mqtt login: is the dmz on and is the pico on the same wifi? check udp/5005 on the dmz
+- dmz not reachable: check the address and whether `ssh <username>@<host>` works
+- `ssh login failed`: check the username and password (or your `DMZ_KEY`)
+- bridge does not restart: run `journalctl -u mqtt-bridge -n 20` on the dmz
+- no data after `hard`: put the mqtt login back in `config.json` and restart the bridge with a soft deploy
