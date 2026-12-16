@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 import wizard
 
@@ -147,7 +148,89 @@ def ssh(cmd, stdin_data=None, check=True):
     return status, out, err
 
 
+def request_reboot():
+    reboot_cmd = """sh -c 'nohup sh -c "sleep 2; systemctl reboot" >/dev/null 2>&1 </dev/null &'"""
+
+    status, out, err = ssh("sudo -n " + reboot_cmd, check=False)
+
+    if status == 0:
+        print("reboot command accepted")
+        return True
+
+    print("passwordless sudo is unavailable; sudo password required")
+    sudo_password = getpass.getpass("sudo password for " + SSH_USER + "@" + HOST + ": ")
+
+    status, out, err = ssh(
+        "sudo -S -p '' " + reboot_cmd,
+        stdin_data=sudo_password + "\n",
+        check=False,
+    )
+
+    if status != 0:
+        print("could not request reboot:", err.strip() or out.strip() or "unknown error")
+        return False
+
+    print("reboot command accepted")
+    return True
+
+
+def reconnect_after_reboot(timeout=120):
+    global client
+
+    try:
+        client.close()
+    except Exception:
+        pass
+
+    print("waiting for dmz to reboot", end="", flush=True)
+
+    deadline = time.monotonic() + timeout
+    went_offline = False
+
+    while time.monotonic() < deadline:
+        candidate = paramiko.SSHClient()
+        candidate.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        try:
+            if KEY:
+                candidate.connect(
+                    HOST,
+                    username=SSH_USER,
+                    key_filename=KEY,
+                    timeout=3,
+                    banner_timeout=3,
+                    auth_timeout=3,
+                )
+            else:
+                candidate.connect(
+                    HOST,
+                    username=SSH_USER,
+                    password=PASSWORD,
+                    timeout=3,
+                    banner_timeout=3,
+                    auth_timeout=3,
+                )
+
+            if went_offline:
+                client = candidate
+                print("\ndmz is back online")
+                return True
+
+            candidate.close()
+
+        except Exception:
+            went_offline = True
+            candidate.close()
+
+        print(".", end="", flush=True)
+        time.sleep(2)
+
+    print("\ndmz did not reconnect within " + str(timeout) + " seconds")
+    return False
+
+
 has_config = False
+dmz_available = True
 
 try:
     with tempfile.TemporaryDirectory() as tmp:
@@ -226,27 +309,46 @@ s.close()
                 print("bridge restarted:", out.strip())
                 restarted = True
             else:
-                print("could not restart the bridge via the setup port")
+                print("could not restart the bridge via the setup port:", err.strip() or out.strip())
 
-        if not restarted: # hard has no config, so try the service
+        if not restarted:
             for cmd in ("systemctl --user restart mqtt-bridge", "sudo -n systemctl restart mqtt-bridge"):
-                if ssh(cmd, check=False)[0] == 0:
+                status, out, err = ssh(cmd, check=False)
+
+                if status == 0:
                     print("service restarted via:", cmd)
                     restarted = True
                     break
 
-            if not restarted:
-                print("could not restart the service, reboot the dmz or start mqtt-bridge yourself")
+                print("restart failed:", err.strip() or out.strip() or cmd)
+
+        if not restarted:
+            print("service restart failed; attempting dmz reboot...")
+
+            if request_reboot():
+                dmz_available = reconnect_after_reboot()
+            else:
+                print("automatic reboot failed")
 
         wizard.step(9, TOTAL, "checking status")
-        status, out, err = ssh("sleep 2; systemctl is-active mqtt-bridge 2>/dev/null || systemctl --user is-active mqtt-bridge 2>/dev/null", check=False)
-        print("mqtt-bridge:", out.strip() or "unknown")
+
+        if dmz_available:
+            status, out, err = ssh(
+                "sleep 2; systemctl is-active mqtt-bridge 2>/dev/null || systemctl --user is-active mqtt-bridge 2>/dev/null",
+                check=False,
+            )
+            service_status = out.strip().splitlines()
+            print("mqtt-bridge:", service_status[-1] if service_status else "unknown")
+        else:
+            print("mqtt-bridge: unknown (dmz unavailable)")
 finally:
     client.close()
 
 wizard.header("done")
 
-if has_config:
+if not dmz_available:
+    print("the dmz did not come back online after the reboot")
+elif has_config:
     print("the dmz is running the new code")
 else:
     print("the code is on the dmz, but there is no config.json yet")
