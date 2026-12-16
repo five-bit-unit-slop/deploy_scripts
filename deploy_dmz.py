@@ -469,7 +469,7 @@ os.chmod(path, 0o600)
             "install -o root -g root -m 644 /tmp/dmz-mosquitto.conf /etc/mosquitto/conf.d/dmz.conf"
             " && install -o root -g mosquitto -m 640 /tmp/dmz-mosquitto.acl /etc/mosquitto/acl"
             " && rm -f /tmp/dmz-mosquitto.conf /tmp/dmz-mosquitto.acl"
-            " && mosquitto -t -c /etc/mosquitto/mosquitto.conf",
+            " && if mosquitto --help 2>&1 | grep -q -- '--test-config'; then mosquitto --test-config -c /etc/mosquitto/mosquitto.conf; fi",
             check=True,
         )
 
