@@ -333,8 +333,16 @@ try:
 
         wizard.step(7, TOTAL, "python environment and mqtt setup")
 
-        print("installing system packages...")
-        sudo("DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv mosquitto mosquitto-clients bluez", check=True)
+        print("repairing apt and installing system packages...")
+        sudo(
+            "systemctl stop mosquitto 2>/dev/null || true; "
+            "dpkg --configure -a && "
+            "DEBIAN_FRONTEND=noninteractive apt-get -f install -y && "
+            "DEBIAN_FRONTEND=noninteractive apt-get update && "
+            "DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv mosquitto mosquitto-clients bluez && "
+            "apt-get check",
+            check=True,
+        )
 
         if ssh("test -x " + venv_python_q, check=False)[0] != 0:
             print("creating a clean venv...")
@@ -450,10 +458,15 @@ os.chmod(path, 0o600)
         mosquitto_listeners = ["listener 1883 127.0.0.1"]
         mosquitto_listeners.extend("listener 1883 " + address for address in private_ips)
         mosquitto_conf = (
+            "# DMZ-managed Mosquitto configuration.\n"
+            "# The package default config is backed up as mosquitto.conf.pre-dmz.\n"
             "per_listener_settings false\n"
             "allow_anonymous false\n"
             "password_file /etc/mosquitto/passwd\n"
             "acl_file /etc/mosquitto/acl\n"
+            "persistence true\n"
+            "persistence_location /var/lib/mosquitto/\n"
+            "log_dest syslog\n"
             + "\n".join(mosquitto_listeners) + "\n"
         )
         mosquitto_acl = (
@@ -466,14 +479,15 @@ os.chmod(path, 0o600)
         upload_text("/tmp/dmz-mosquitto.conf", mosquitto_conf)
         upload_text("/tmp/dmz-mosquitto.acl", mosquitto_acl)
         sudo(
-            "install -o root -g root -m 644 /tmp/dmz-mosquitto.conf /etc/mosquitto/conf.d/dmz.conf"
+            "if [ -f /etc/mosquitto/mosquitto.conf ] && [ ! -f /etc/mosquitto/mosquitto.conf.pre-dmz ]; then cp -a /etc/mosquitto/mosquitto.conf /etc/mosquitto/mosquitto.conf.pre-dmz; fi"
+            " && install -o root -g root -m 644 /tmp/dmz-mosquitto.conf /etc/mosquitto/mosquitto.conf"
             " && install -o root -g mosquitto -m 640 /tmp/dmz-mosquitto.acl /etc/mosquitto/acl"
-            " && rm -f /tmp/dmz-mosquitto.conf /tmp/dmz-mosquitto.acl"
+            " && rm -f /etc/mosquitto/conf.d/dmz.conf /tmp/dmz-mosquitto.conf /tmp/dmz-mosquitto.acl"
             " && if mosquitto --help 2>&1 | grep -q -- '--test-config'; then mosquitto --test-config -c /etc/mosquitto/mosquitto.conf; fi",
             check=True,
         )
 
-        sudo("systemctl enable --now mosquitto bluetooth", check=True)
+        sudo("systemctl enable --now bluetooth", check=True)
 
         ufw_active = ssh(
             "command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active' && echo yes || echo no",
@@ -504,9 +518,12 @@ os.chmod(path, 0o600)
                 " && rm -f /tmp/mqtt-bridge.service"
                 " && systemd-analyze verify /etc/systemd/system/mqtt-bridge.service"
                 " && systemctl daemon-reload"
-                " && systemctl enable mqtt-bridge"
+                " && systemctl enable mosquitto bluetooth mqtt-bridge"
+                " && (systemctl reset-failed mosquitto mqtt-bridge 2>/dev/null || true)"
                 " && systemctl restart mosquitto"
-                " && systemctl restart mqtt-bridge",
+                " && systemctl is-active --quiet mosquitto"
+                " && systemctl restart mqtt-bridge"
+                " && systemctl is-active --quiet mqtt-bridge",
                 check=True,
             )
             service_installed = True
@@ -537,7 +554,8 @@ os.chmod(path, 0o600)
             print()
             print("service logs:")
             status, out, err = sudo(
-                "journalctl -u mosquitto -u mqtt-bridge -n 50 --no-pager",
+                "systemd-analyze verify /etc/systemd/system/mqtt-bridge.service 2>&1; "
+                "journalctl -u mosquitto -u mqtt-bridge -n 60 --no-pager",
                 check=False,
             )
             print(out.strip() or err.strip() or "no logs available")
