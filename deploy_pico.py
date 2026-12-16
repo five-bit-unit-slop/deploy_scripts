@@ -1,5 +1,8 @@
+import json
 import os
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -102,6 +105,68 @@ def mpremote(*args):
     subprocess.run(["mpremote", "connect", PORT, *args], check=True)
 
 
+def vind_dmz(timeout=3): # pico broadcast zelf, maar dat komt niet aan als hij in een ander subnet zit
+    sockets = []
+
+    try:
+        ips = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        ips = []
+
+    for ip in ips or [""]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+
+        try:
+            sock.bind((ip, 0)) # per interface, anders gaat 255.255.255.255 maar een kant op
+        except OSError:
+            sock.close()
+            continue
+
+        sock.setblocking(False)
+        sockets.append(sock)
+
+    deadline = time.time() + timeout
+    volgende = 0
+
+    try:
+        while time.time() < deadline:
+            if time.time() >= volgende:
+                for sock in sockets:
+                    try:
+                        sock.sendto(b"DMZ_DISCOVER_V1", ("255.255.255.255", 5005))
+                    except OSError:
+                        pass
+                volgende = time.time() + 1
+
+            lezen, _, _ = select.select(sockets, [], [], max(0.0, min(0.5, deadline - time.time())))
+
+            for sock in lezen:
+                try:
+                    data, adres = sock.recvfrom(1024)
+                except OSError: # windows gooit connection reset als er niks op de poort luistert
+                    time.sleep(0.05)
+                    continue
+
+                try:
+                    antwoord = json.loads(data.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+
+                if isinstance(antwoord, dict) and antwoord.get("service") == "dmz" and antwoord.get("ip") and antwoord.get("mqtt_user"):
+                    return {
+                        "ip": antwoord["ip"],
+                        "poort": int(antwoord.get("mqtt_port", 1883)),
+                        "user": antwoord["mqtt_user"],
+                        "password": antwoord.get("mqtt_password"),
+                    }
+    finally:
+        for sock in sockets:
+            sock.close()
+
+    return None
+
+
 # step 1: sensors
 wizard.step(1, TOTAL, "which sensors are connected?")
 
@@ -125,7 +190,8 @@ wizard.header("is this correct?")
 print("port:   ", PORT)
 print("sensors:", ", ".join(SENSORS))
 print()
-print("wifi and broker data on the pico will be removed, it starts in bluetooth setup after this")
+print("wifi data on the pico will be removed, it starts in bluetooth setup after this")
+print("broker cache is refreshed from the dmz if your pc can find it, otherwise it stays")
 
 if not wizard.yes_no("flash?", True):
     print("stopped")
@@ -164,7 +230,20 @@ with tempfile.TemporaryDirectory() as tmp:
     mpremote("fs", "cp", config_path, ":config.py")
 
     # clean start, the pico should wait in bluetooth setup again
-    mpremote("exec", "import os; [os.remove(f) for f in ('wifi.json','broker.json') if f in os.listdir()]")
+    mpremote("exec", "import os; os.remove('wifi.json') if 'wifi.json' in os.listdir() else None")
+
+    broker = vind_dmz() # pico en dmz zitten soms in verschillende subnets, broadcast van de pico komt dan niet aan
+
+    if broker:
+        broker_path = os.path.join(tmp, "broker.json")
+
+        with open(broker_path, "w", encoding="utf-8") as f:
+            json.dump(broker, f)
+
+        mpremote("fs", "cp", broker_path, ":broker.json")
+        print("dmz gevonden op", broker["ip"] + ", broker in de cache van de pico gezet")
+    else:
+        print("geen dmz gevonden, de pico zoekt hem later zelf via udp")
 
     wizard.step(6, TOTAL, "putting nus-server on the pico")
     subprocess.run(["nus-server", "install", "--port", PORT], check=True)

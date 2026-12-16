@@ -51,7 +51,7 @@ The script then does this:
 2. Clones `https://github.com/five-bit-unit-slop/PICO.git` (`main`) into a temp folder.
 3. Copies `main.py` and every `drivers/*.py` to the root of the pico.
 4. Writes a `config.py` with only an empty fallback server and the chosen sensors. The mqtt login is not in there anymore: the pico gets it via discovery from the dmz. `main.py` imports only the drivers of the chosen sensors.
-5. Removes `wifi.json` and `broker.json`, so the pico starts clean in bluetooth setup mode.
+5. Removes `wifi.json`, so the pico starts clean in bluetooth setup mode. `broker.json` stays, unless a dmz answers the discovery broadcast from your pc: then its broker ip/login overwrites `broker.json` as a fresh seed. That way the pico still finds the dmz after onboarding when the pico wifi and the dmz are in different subnets.
 6. Installs `nus-server` in `/lib` on the pico.
 7. Resets the pico. It advertises as `PICO_setup_ble` after that.
 
@@ -135,7 +135,7 @@ After a hard reinstall `config.json` is gone. The bridge then starts in wait mod
 - `mpremote`, `nus-server` or `paramiko` not found: `python -m pip install -r requirements.txt`
 - COM port busy: close Thonny or another serial monitor and try again
 - pico not found: check `mpremote connect list`, or pass the port as an argument
-- pico gets no mqtt login: is the dmz on and is the pico on the same wifi? check udp/5005 on the dmz
+- pico gets no mqtt login: is the dmz on and reachable? check udp/5005 on the dmz. If the pico wifi and dmz are in different subnets, broadcast discovery from the pico does not reach the dmz: run `deploy_pico.py` while the dmz is reachable from your pc so it seeds `broker.json`, or re-run it after the dmz ip changed
 - dmz not reachable: check the address and whether `ssh <username>@<host>` works
 - `ssh login failed`: check the username and password (or your `DMZ_KEY`)
 - bridge does not restart: run `journalctl -u mqtt-bridge -n 20` on the dmz
